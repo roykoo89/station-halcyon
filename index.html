@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Station Halcyon</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a station console. Left = the viewport (scene, crew log, puzzle). Right = the Halcyon Key, a PCB the player holds. One look, deliberately dark. */
+:root {
+  --hull: #0a0f1c;      /* page ground, deep hull blue */
+  --panel: #111a2c;     /* console panels */
+  --line: #24324d;      /* panel edges */
+  --ink: #dbe5f4;       /* main text */
+  --dim: #8796b2;       /* quiet text */
+  --ora: #8fd3ff;       /* ORA's voice, cool cyan */
+  --amber: #ffb547;     /* warnings, hints */
+  --led: #ff3b2f;       /* the chip's red display */
+  --led-off: #3a1416;
+  --pcb: #0e3a2d;       /* solder mask */
+  --pcb-edge: #1d5a46;
+  --copper: #c99a4b;
+  --silk: #e9efe8;
+  --good: #6fe3a5;
+  --f-display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--hull); color: var(--ink); }
+body { font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ora); outline-offset: 2px; }
+
+.app { max-width: 1180px; margin: 0 auto; padding-block: 12px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* header */
+.top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-block: 6px 14px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.logo { font-family: var(--f-display); font-weight: 700; letter-spacing: .22em; font-size: 15px; text-transform: uppercase; }
+.logo span { color: var(--dim); font-weight: 500; letter-spacing: .12em; margin-left: 8px; font-size: 12px; }
+.progress { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+.progress i { width: 18px; height: 6px; border-radius: 1px; background: var(--line); display: block; }
+.progress i.done { background: var(--ora); box-shadow: 0 0 6px var(--ora); }
+.progress i.now { background: var(--amber); }
+.icon-btn { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-family: var(--f-mono); font-size: 12px; color: var(--dim); }
+.icon-btn:hover { color: var(--ink); border-color: var(--dim); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
+@media (max-width: 880px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* the viewport */
+.screen { position: relative; aspect-ratio: 16 / 9; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #060a14; }
+.screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#scene { position: absolute; inset: 0; }
+#scene svg { width: 100%; height: 100%; display: block; }
+.bar { position: absolute; left: 0; right: 0; height: 11%; background: #000; transition: transform .8s ease; z-index: 3; }
+.bar.t { top: 0; transform: translateY(-100%); }
+.bar.b { bottom: 0; transform: translateY(100%); }
+.screen.cine .bar { transform: none; }
+.caption { position: absolute; left: 6%; right: 6%; bottom: 13%; z-index: 4; font-size: clamp(13px, 1.9vw, 17px); text-align: center; text-wrap: balance; min-height: 1.6em; text-shadow: 0 1px 6px #000; }
+.caption.ora { font-family: var(--f-mono); color: var(--ora); }
+.chapter-card { position: absolute; left: 0; right: 0; top: 14%; text-align: center; z-index: 4; font-family: var(--f-display); letter-spacing: .3em; text-transform: uppercase; font-size: 12px; color: var(--dim); transition: opacity .6s; }
+.chapter-card b { display: block; font-size: clamp(20px, 3.4vw, 30px); color: var(--ink); letter-spacing: .14em; font-weight: 600; margin-top: 4px; }
+.skip { position: absolute; right: 10px; top: 10px; z-index: 5; }
+
+/* crew log */
+.log { margin-top: 14px; display: grid; gap: 8px; max-height: 260px; overflow-y: auto; padding-right: 4px; }
+.log p { margin: 0; max-width: 68ch; }
+.log .ora { font-family: var(--f-mono); color: var(--ora); font-size: 14px; }
+.log .ora::before { content: "ORA › "; color: var(--dim); }
+.log .you { font-family: var(--f-mono); color: var(--ink); font-size: 14px; }
+.log .you::before { content: "YOU › "; color: var(--dim); }
+.log .sys { font-family: var(--f-mono); color: var(--amber); font-size: 13px; }
+
+/* puzzle panel */
+.panel { margin-top: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+.panel h2 { font-family: var(--f-display); font-weight: 600; font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; }
+.panel h3 { font-family: var(--f-display); font-weight: 600; font-size: 20px; margin: 0 0 8px; text-wrap: balance; }
+.panel p { margin: 0 0 10px; max-width: 66ch; }
+.q { color: var(--ink); font-weight: 600; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.btn { background: #1a2742; border: 1px solid #33466b; border-radius: 7px; padding: 8px 14px; font-weight: 500; }
+.btn:hover { border-color: var(--ora); }
+.btn.primary { background: var(--ora); color: #04121d; border-color: var(--ora); font-weight: 600; }
+.btn.ghost { background: transparent; }
+.btn:disabled { opacity: .45; cursor: default; }
+.hint { margin-top: 12px; border-left: 3px solid var(--amber); padding: 4px 0 4px 12px; color: var(--amber); font-size: 14px; }
+.mono { font-family: var(--f-mono); }
+input.num, input.word { background: #070c18; border: 1px solid #33466b; border-radius: 7px; padding: 8px 12px; min-width: 0; }
+input.num { width: 6.5em; font-family: var(--f-mono); }
+
+.answer { margin-top: 16px; display: grid; gap: 8px; }
+.answer label { font-family: var(--f-display); letter-spacing: .16em; text-transform: uppercase; font-size: 12px; color: var(--dim); }
+.answer .row input { flex: 1 1 180px; font-family: var(--f-mono); font-size: 18px; letter-spacing: .2em; text-transform: uppercase; }
+.feedback { min-height: 1.4em; font-family: var(--f-mono); font-size: 14px; }
+.feedback.ok { color: var(--good); } .feedback.bad { color: var(--amber); }
+
+/* puzzle bits */
+.lights { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0; }
+.light { display: grid; justify-items: center; gap: 6px; font-family: var(--f-mono); font-size: 12px; color: var(--dim); }
+.light i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #3b4d70; display: block; }
+.light i.on { background: var(--ora); border-color: var(--ora); box-shadow: 0 0 12px var(--ora); }
+.grids { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0; }
+.grid-wrap { overflow-x: auto; }
+table.lg { border-collapse: collapse; font-size: 13px; }
+table.lg th, table.lg td { border: 1px solid var(--line); padding: 0; text-align: center; }
+table.lg th { padding: 4px 8px; color: var(--dim); font-weight: 500; font-family: var(--f-mono); }
+table.lg td button { width: 38px; height: 32px; background: transparent; border: 0; font-size: 15px; color: var(--ink); }
+table.lg td button.yes { color: var(--good); } table.lg td button.no { color: #6b7894; }
+ol.clues { margin: 6px 0 10px; padding-left: 22px; display: grid; gap: 4px; max-width: 66ch; }
+.tanks { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.tank { width: 70px; height: 110px; border: 2px solid #3b4d70; border-radius: 12px; display: grid; place-items: end center; padding-bottom: 8px; font-family: var(--f-mono); font-size: 14px; background: linear-gradient(to top, #12304b 70%, transparent 70%); }
+.keychart { font-family: var(--f-mono); display: flex; gap: 14px; flex-wrap: wrap; color: var(--ora); margin: 6px 0 10px; }
+.morse { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 4px 14px; font-family: var(--f-mono); font-size: 14px; margin: 10px 0; }
+.morse span { color: var(--dim); }
+.lamp { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #3b4d70; transition: background .04s; }
+.lamp.on { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 18px var(--amber); }
+table.tx { border-collapse: collapse; font-family: var(--f-mono); font-size: 13px; margin: 8px 0 12px; }
+table.tx td, table.tx th { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+table.tx th { color: var(--dim); font-weight: 500; }
+.svgbox { max-width: 420px; }
+.svgbox svg { width: 100%; height: auto; display: block; }
+.next { margin-top: 14px; }
+
+/* the Halcyon Key device */
+.device { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 14px); background: var(--pcb); border: 1px solid var(--pcb-edge); border-radius: 14px; padding: 16px 16px 14px; box-shadow: inset 0 0 0 6px #0b3226; }
+.silk { font-family: var(--f-mono); color: var(--silk); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+.dev-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.dev-head b { font-family: var(--f-display); font-size: 16px; letter-spacing: .18em; color: var(--silk); font-weight: 700; }
+.chipbox { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; margin: 14px 0; }
+.digit { width: 92px; background: #0a0606; border-radius: 8px; padding: 10px 8px; border: 1px solid #2a1a1a; position: relative; }
+.digit svg { width: 100%; height: auto; display: block; }
+.seg { fill: var(--led-off); transition: fill .05s; }
+.seg.on { fill: var(--led); filter: drop-shadow(0 0 5px var(--led)); }
+.digit .real { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-family: var(--f-mono); font-size: 11px; color: var(--silk); background: #0a0606e6; border-radius: 8px; padding: 6px; }
+.chip { border: 1px solid #000; background: #15171a; border-radius: 4px; padding: 10px; position: relative; }
+.chip::before, .chip::after { content: ""; position: absolute; left: 8px; right: 8px; height: 4px; background: repeating-linear-gradient(90deg, var(--copper) 0 4px, transparent 4px 9px); }
+.chip::before { top: -5px; } .chip::after { bottom: -5px; }
+.chip .silk { color: #b9bdc4; font-size: 10px; line-height: 1.5; display: block; }
+.clk { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3b2a12; margin-right: 6px; vertical-align: middle; }
+.clk.on { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.dips { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; background: #b3261e; border-radius: 6px; padding: 8px 6px 6px; }
+.dip { display: grid; gap: 4px; justify-items: center; }
+.dip button { width: 100%; max-width: 30px; height: 52px; background: #f2f2ee; border: 0; border-radius: 3px; position: relative; padding: 0; }
+.dip button::after { content: ""; position: absolute; left: 4px; right: 4px; height: 20px; bottom: 5px; background: #2a2a2a; border-radius: 2px; transition: bottom .12s; }
+.dip button[aria-pressed="true"]::after { bottom: 27px; }
+.dip .n { font-family: var(--f-mono); color: #fff; font-size: 11px; }
+.vals { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin-top: 6px; text-align: center; }
+.vals span { font-family: var(--f-mono); color: var(--silk); font-size: 11px; }
+.vals span.play { color: var(--amber); font-size: 9.5px; letter-spacing: 0; }
+.dev-help { margin-top: 12px; font-size: 13px; color: #bcd3c8; line-height: 1.5; }
+.dev-help b { color: var(--silk); }
+.speed { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.speed input { flex: 1; accent-color: var(--copper); }
+.trace { height: 2px; background: linear-gradient(90deg, transparent, var(--copper), transparent); opacity: .5; margin: 12px 0 0; }
+
+/* overlays */
+.overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(4, 7, 14, .86); backdrop-filter: blur(3px);
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); overflow-y: auto; }
+.sheet { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 26px; }
+.title-sheet { text-align: center; background: transparent; border: 0; }
+.title-sheet h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(34px, 8vw, 64px); letter-spacing: .16em; line-height: 1.05; margin: 0; text-wrap: balance; }
+.title-sheet h1 small { display: block; font-size: .3em; letter-spacing: .5em; color: var(--dim); font-weight: 500; margin-bottom: 10px; }
+.title-sheet p { color: var(--dim); max-width: 46ch; margin: 16px auto; }
+.title-sheet .row { justify-content: center; margin-top: 22px; }
+.how { display: grid; gap: 6px; text-align: left; max-width: 420px; margin: 22px auto 0; font-size: 14px; color: var(--dim); }
+.how b { color: var(--ink); font-weight: 600; }
+.menu-list { display: grid; gap: 6px; margin: 12px 0 18px; }
+.menu-list button { text-align: left; background: #0d1526; border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; display: flex; justify-content: space-between; gap: 8px; }
+.menu-list button:disabled { opacity: .4; cursor: default; }
+.menu-list small { color: var(--dim); font-family: var(--f-mono); }
+.toggle { display: flex; gap: 10px; align-items: center; margin: 10px 0; }
+.confirm { margin-top: 10px; color: var(--amber); font-size: 14px; }
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); z-index: 30; background: #1a2742; border: 1px solid var(--ora); color: var(--ink); padding: 10px 16px; border-radius: 8px; font-family: var(--f-mono); font-size: 14px; max-width: calc(100% - 32px); }
+
+/* scene animation */
+.blink { animation: blink 1.6s steps(2, jump-none) infinite; }
+.pulse { animation: pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.rise { animation: rise 4s linear infinite; }
+.ring { animation: ring 3s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.alarm { animation: alarm 1.2s ease-in-out infinite; }
+.dash { stroke-dasharray: 8 7; animation: dash 1.2s linear infinite; }
+.wake { opacity: .15; animation: wake .8s ease forwards; }
+.sway { animation: sway 3.4s ease-in-out infinite; transform-box: view-box; }
+@keyframes blink { 50% { opacity: .25; } }
+@keyframes pulse { 50% { transform: scale(1.12); opacity: .75; } }
+@keyframes rise { from { transform: translateY(0); opacity: .9; } to { transform: translateY(-120px); opacity: 0; } }
+@keyframes ring { from { transform: scale(.4); opacity: .9; } to { transform: scale(2.4); opacity: 0; } }
+@keyframes alarm { 50% { opacity: .55; } }
+@keyframes dash { to { stroke-dashoffset: -30; } }
+@keyframes wake { to { opacity: 1; } }
+@keyframes sway { 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .blink, .pulse, .rise, .ring, .alarm, .dash, .sway { animation: none; }
+  .wake { animation: none; opacity: 1; }
+  .bar { transition: none; }
+}
+</style>
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+
+
+<div class="app">
+  <header class="top">
+    <div class="logo">Station Halcyon <span>Crew console</span></div>
+    <div class="progress" id="progress" aria-label="Chapters"></div>
+    <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true">Sound on</button>
+    <button class="icon-btn" id="menuBtn" type="button">Menu</button>
+  </header>
+
+  <main class="layout">
+    <section aria-label="Story">
+      <div class="screen" id="screen">
+        <canvas id="stars" aria-hidden="true"></canvas>
+        <div id="scene" role="img" aria-label="Scene"></div>
+        <div class="bar t"></div><div class="bar b"></div>
+        <div class="chapter-card" id="card"></div>
+        <div class="caption" id="caption" aria-live="polite"></div>
+        <button class="icon-btn skip" id="skipBtn" type="button" hidden>Skip</button>
+      </div>
+      <div class="log" id="log" aria-live="polite"></div>
+      <div class="panel" id="puzzle" hidden></div>
+    </section>
+
+    <aside class="device" aria-label="Halcyon Key">
+      <div class="dev-head"><b>HALCYON KEY</b><span class="silk">TT GF180 · rev A</span></div>
+      <div class="chipbox">
+        <div class="digit" id="digit">
+          <svg viewBox="0 0 136 200" aria-hidden="true">
+            <polygon class="seg" data-s="a" points="32,10 88,10 98,20 88,30 32,30 22,20"/>
+            <polygon class="seg" data-s="b" points="92,26 102,16 112,26 112,90 102,100 92,90"/>
+            <polygon class="seg" data-s="c" points="92,110 102,100 112,110 112,174 102,184 92,174"/>
+            <polygon class="seg" data-s="d" points="32,170 88,170 98,180 88,190 32,190 22,180"/>
+            <polygon class="seg" data-s="e" points="8,110 18,100 28,110 28,174 18,184 8,174"/>
+            <polygon class="seg" data-s="f" points="8,26 18,16 28,26 28,90 18,100 8,90"/>
+            <polygon class="seg" data-s="g" points="32,90 88,90 98,100 88,110 32,110 22,100"/>
+            <circle class="seg" data-s="dp" cx="126" cy="184" r="7"/>
+          </svg>
+          <div class="real" id="realNote" hidden>Read the word on your real board</div>
+        </div>
+        <div class="chip">
+          <span class="silk">tt_um_wokwi</span>
+          <span class="silk">Station Halcyon Decoder</span>
+          <span class="silk"><i class="clk" id="clk"></i><span id="hzLabel">4 Hz</span></span>
+        </div>
+      </div>
+      <div class="dips" id="dips"></div>
+      <div class="vals" aria-hidden="true">
+        <span>1</span><span>2</span><span>4</span><span>8</span><span>16</span><span>32</span><span>64</span><span class="play">PLAY</span>
+      </div>
+      <div class="speed">
+        <label class="silk" for="hz">Clock</label>
+        <input type="range" id="hz" min="1" max="8" step="1" value="4">
+      </div>
+      <div class="dev-help">
+        Switches <b>1–7</b> make a number. Add the values printed under the switches that are up.
+        Switch <b>8</b> plays the word, one letter at a time.
+      </div>
+      <div class="trace"></div>
+    </aside>
+  </main>
+</div>
+
+<div class="overlay" id="title">
+  <div class="sheet title-sheet">
+    <h1><small>Year 2189 · beyond Neptune</small>Station Halcyon</h1>
+    <p>You wake alone on a silent station. The only tool you have is the Halcyon Key on your wrist: eight switches and one red display.</p>
+    <div class="row">
+      <button class="btn primary" id="beginBtn" type="button">Begin</button>
+      <button class="btn" id="continueBtn" type="button" hidden>Continue</button>
+    </div>
+    <div class="how">
+      <div><b>1.</b> Each chapter ends in a number from 1 to 127.</div>
+      <div><b>2.</b> Set that number on the key and turn switch 8 on.</div>
+      <div><b>3.</b> Type the word the key shows to open the next door.</div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="menu" hidden>
+  <div class="sheet">
+    <div class="row" style="justify-content: space-between;">
+      <h2 class="logo" style="margin:0">Console menu</h2>
+      <button class="icon-btn" id="closeMenu" type="button">Close</button>
+    </div>
+    <div class="menu-list" id="chapterList"></div>
+    <label class="toggle" for="realChip"><input type="checkbox" id="realChip"> I have the real Halcyon Key chip. Hide the screen display.</label>
+    <div class="row">
+      <button class="btn ghost" id="restartBtn" type="button">Restart story</button>
+    </div>
+    <div class="confirm" id="restartConfirm" hidden>
+      This clears your progress. <button class="btn" id="restartYes" type="button">Yes, restart</button>
+      <button class="btn ghost" id="restartNo" type="button">Keep playing</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+"use strict";
+/* ---------- chip data: must match the taped-out circuit ---------- */
+const WORDS = { 101: "HELLo", 29: "PAtCH", 33: "CLonE", 27: "rEACtor", 115: "FUEL", 60: "bEACon", 72: "ECHo", 111: "rEboot", 77: "HALCyon", 99: "CAFE" };
+const SHAPE = { A: "abcefg", b: "cdefg", C: "adef", E: "adefg", F: "aefg", H: "bcefg", L: "def", n: "ceg", o: "cdeg", P: "abefg", r: "eg", t: "defg", U: "bcdef", y: "bcdfg" };
+const wordFor = c => c === 0 ? "" : (WORDS[c] || "Error");
+const norm = s => s.trim().toUpperCase().replace(/0/g, "O").replace(/[^A-Z]/g, "");
+
+const $ = id => document.getElementById(id);
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- state ---------- */
+const state = { ch: 0, solved: [], sound: true, realChip: false, eggs: [] , sw: [0,0,0,0,0,0,0,0] };
+const store = {
+  load() { try { const s = JSON.parse(localStorage.getItem("halcyon-v1") || "null"); if (s) Object.assign(state, s); } catch (e) {} },
+  save() { try { localStorage.setItem("halcyon-v1", JSON.stringify(state)); } catch (e) {} }
+};
+
+/* ---------- sound ---------- */
+let ac = null, hum = null;
+function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } } return ac; }
+function tone(freq, dur, type = "sine", gain = 0.05, at = 0) {
+  if (!state.sound) return; const a = audio(); if (!a) return;
+  const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.01); g.gain.setValueAtTime(gain, t + dur - 0.02); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const sfx = {
+  type() { tone(1500 + Math.random() * 300, 0.02, "square", 0.012); },
+  click() { tone(320, 0.04, "square", 0.03); },
+  ok() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.16, "triangle", 0.05, i * 0.09)); },
+  bad() { tone(140, 0.25, "sawtooth", 0.04); },
+  alarm() { for (let i = 0; i < 4; i++) { tone(660, 0.18, "square", 0.03, i * 0.4); tone(440, 0.18, "square", 0.03, i * 0.4 + 0.2); } }
+};
+function setHum(on) {
+  const a = audio(); if (!a) return;
+  if (on && !hum) { const o = a.createOscillator(), g = a.createGain(); o.type = "sine"; o.frequency.value = 55; g.gain.value = 0.018; o.connect(g).connect(a.destination); o.start(); hum = { o, g }; }
+  if (!on && hum) { hum.o.stop(); hum = null; }
+}
+
+/* ---------- starfield ---------- */
+const cv = $("stars"), cx = cv.getContext("2d");
+const stars = Array.from({ length: 140 }, (_, i) => ({ x: Math.random(), y: Math.random(), z: Math.random() * 0.8 + 0.2 }));
+let starSpeed = 0.00012;
+function drawStars() {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h);
+  for (const s of stars) {
+    if (!reduced) { s.x -= starSpeed * s.z; if (s.x < 0) s.x += 1; }
+    cx.globalAlpha = 0.35 + s.z * 0.6; cx.fillStyle = "#cfe3ff";
+    cx.fillRect(s.x * w, s.y * h, s.z * 1.6, s.z * 1.6);
+  }
+  if (!reduced) requestAnimationFrame(drawStars);
+}
+
+/* ---------- the Halcyon Key (mirrors the chip: 4-bit counter, letter/blank phase) ---------- */
+const dev = { counter: 0, hz: 4, timer: null, clk: false };
+const segs = [...document.querySelectorAll(".seg")];
+function devCode() { return state.sw.slice(0, 7).reduce((a, b, i) => a + (b << i), 0); }
+function devRender() {
+  let lit = "";
+  if (state.sw[7]) { const c0 = dev.counter & 1, p = dev.counter >> 1, w = wordFor(devCode()); if (!c0 && p < w.length) lit = SHAPE[w[p]]; }
+  segs.forEach(s => s.classList.toggle("on", s.dataset.s !== "dp" && lit.includes(s.dataset.s)));
+  $("clk").classList.toggle("on", dev.clk);
+}
+function devTick() { dev.clk = !dev.clk; dev.counter = state.sw[7] ? (dev.counter + 1) % 16 : 0; devRender(); }
+function devStart() { clearInterval(dev.timer); dev.timer = setInterval(devTick, 1000 / dev.hz); $("hzLabel").textContent = dev.hz + " Hz"; }
+function buildDips() {
+  const box = $("dips"); box.innerHTML = "";
+  state.sw.forEach((v, i) => {
+    const d = document.createElement("div"); d.className = "dip";
+    d.innerHTML = `<button type="button" id="sw${i + 1}" aria-pressed="${!!v}" aria-label="Switch ${i + 1}${i === 7 ? " (play)" : ""}"></button><span class="n">${i + 1}</span>`;
+    d.querySelector("button").addEventListener("click", e => {
+      state.sw[i] = state.sw[i] ? 0 : 1; e.currentTarget.setAttribute("aria-pressed", !!state.sw[i]);
+      if (i === 7 && !state.sw[7]) dev.counter = 0;
+      sfx.click(); devRender(); store.save();
+    });
+    box.appendChild(d);
+  });
+}
+
+/* ---------- scenes (inline SVG, 640 x 360) ---------- */
+const C = { line: "#3b5276", ink: "#dbe5f4", ora: "#8fd3ff", amb: "#ffb547", red: "#ff3b2f", dim: "#5e7092", fill: "#0d1830" };
+const svg = (body, label) => `<svg viewBox="0 0 640 360" aria-label="${label}">${body}</svg>`;
+function station(x, y, s = 1) {
+  return `<g transform="translate(${x} ${y}) scale(${s})" fill="none" stroke="${C.line}" stroke-width="2">
+    <circle r="70"/><circle r="58" stroke-dasharray="4 6"/><circle r="16" fill="${C.fill}"/>
+    <path d="M0 -58V-16M0 16V58M-58 0H-16M16 0H58"/><rect x="-130" y="-8" width="56" height="16"/><rect x="74" y="-8" width="56" height="16"/>
+    <circle r="4" fill="${C.ora}" class="blink" stroke="none"/></g>`;
+}
+const SCENES = {
+  title: () => svg(`<g class="sway">${station(320, 180, 1.1)}</g>`, "Station Halcyon in deep space"),
+  pod: () => svg(`
+    <g fill="none" stroke="${C.line}" stroke-width="2"><rect x="110" y="110" width="420" height="130" rx="65" fill="${C.fill}"/>
+    <rect x="170" y="130" width="300" height="90" rx="45"/></g>
+    <circle cx="215" cy="175" r="18" fill="none" stroke="${C.dim}" stroke-width="2"/>
+    <line x1="245" y1="175" x2="430" y2="175" stroke="#1d2b47" stroke-width="16" stroke-linecap="round"/>
+    <g stroke="${C.ora}" stroke-opacity=".35"><path d="M182 150l20-8M186 162l12-5M455 198l-18 7M460 186l-12 5"/></g>
+    ${[1,1,0,0,1,0,1].map((v, i) => `<circle cx="${236 + i * 28}" cy="276" r="8" fill="${v ? C.ora : "none"}" stroke="${v ? C.ora : C.line}" stroke-width="2" ${v ? 'class="blink"' : ""} style="animation-delay:${i * 0.15}s"/>`).join("")}
+    <text x="320" y="306" text-anchor="middle" fill="${C.dim}" font-family="IBM Plex Mono, monospace" font-size="12">POD 3 · LOCK STATUS</text>`, "A frosted sleep pod with seven status lights"),
+  ora: () => svg(`
+    <g fill="none" stroke="${C.ora}"><circle cx="320" cy="160" r="90" stroke-opacity=".25"/><circle cx="320" cy="160" r="62" stroke-opacity=".45"/>
+    <circle cx="320" cy="160" r="26" fill="${C.ora}" fill-opacity=".25" class="pulse"/><circle cx="320" cy="160" r="40" class="ring" stroke-opacity=".6"/></g>
+    ${Array.from({ length: 31 }, (_, i) => { const h = 6 + ((i * 37) % 23) * 1.4; return `<rect x="${170 + i * 10}" y="${300 - h / 2}" width="5" height="${h}" fill="${C.ora}" fill-opacity=".55" class="pulse" style="animation-delay:${(i % 7) * 0.12}s"/>`; }).join("")}`, "ORA, the station mind, a glowing eye"),
+  bunks: () => svg(`
+    <g fill="none" stroke="${C.line}" stroke-width="2"><path d="M0 40L240 130H400L640 40M0 330L240 230H400L640 330"/><rect x="240" y="130" width="160" height="100"/></g>
+    ${[[60, "12"], [170, "27"], [430, "33"], [540, "45"]].map(([x, n], i) => `<g><rect x="${x}" y="${i < 2 ? 120 + i * 20 : 160 - (i - 2) * 20}" width="${i < 2 ? 60 - i * 14 : 46 + (i - 2) * 14}" height="${i < 2 ? 170 - i * 40 : 130 + (i - 2) * 40}" fill="${C.fill}" stroke="${n === "33" ? C.amb : C.line}" stroke-width="2"/>
+      <text x="${x + (i < 2 ? 30 - i * 7 : 23 + (i - 2) * 7)}" y="${i < 2 ? 110 + i * 20 : 150 - (i - 2) * 20}" text-anchor="middle" fill="${C.ink}" font-family="IBM Plex Mono, monospace" font-size="16">${n}</text></g>`).join("")}`, "The dark sleeping deck with four numbered bunk doors"),
+  tanks: () => svg(`<line x1="40" y1="300" x2="600" y2="300" stroke="${C.line}" stroke-width="2"/>
+    ${["ACG", "TTA", "CGT", "GAC"].map((l, i) => { const x = 90 + i * 130; return `<g><rect x="${x}" y="90" width="90" height="210" rx="16" fill="#0d2742" fill-opacity=".8" stroke="${i === 2 ? C.ora : C.line}" stroke-width="2"/>
+      ${[0, 1, 2].map(b => `<circle cx="${x + 25 + b * 20}" cy="${280 - b * 10}" r="${3 + b}" fill="none" stroke="${C.ora}" class="rise" style="animation-delay:${b * 1.3 + i * 0.4}s"/>`).join("")}
+      <text x="${x + 45}" y="78" text-anchor="middle" fill="${i === 2 ? C.ora : C.dim}" font-family="IBM Plex Mono, monospace" font-size="16">${l}</text></g>`; }).join("")}
+    <g class="sway" fill="none" stroke="${C.ink}" stroke-opacity=".7" stroke-width="2"><circle cx="395" cy="150" r="16"/><path d="M370 230q25-60 50 0v50h-50z"/></g>`, "Four glowing lab tanks with DNA labels"),
+  reactor: () => svg(`<rect width="640" height="360" fill="${C.red}" fill-opacity=".12" class="alarm"/>
+    <g fill="none" stroke="${C.line}" stroke-width="2"><circle cx="320" cy="175" r="110"/><circle cx="320" cy="175" r="80"/></g>
+    <circle cx="320" cy="175" r="50" fill="${C.red}" fill-opacity=".35" class="pulse"/>
+    ${Array.from({ length: 12 }, (_, i) => `<rect x="${i * 56 - 10}" y="320" width="28" height="40" fill="${C.amb}" fill-opacity=".5" transform="skewX(-30)"/>`).join("")}
+    <text x="320" y="182" text-anchor="middle" fill="${C.ink}" font-family="Chakra Petch, sans-serif" font-size="20" letter-spacing="4">CORE</text>`, "The reactor core flashing red"),
+  fuel: () => svg(`<g fill="none" stroke="${C.line}" stroke-width="2"><rect x="240" y="50" width="160" height="260" rx="20"/></g>
+    <rect x="242" y="117" width="156" height="191" rx="18" fill="${C.amb}" fill-opacity=".3"/>
+    <line x1="242" y1="117" x2="398" y2="117" stroke="${C.amb}" stroke-width="2" class="pulse"/>
+    ${[0, 30, 60, 90, 120].map((v, i) => `<g><line x1="410" y1="${308 - i * 63.5}" x2="430" y2="${308 - i * 63.5}" stroke="${C.dim}"/><text x="438" y="${312 - i * 63.5}" fill="${C.dim}" font-family="IBM Plex Mono, monospace" font-size="13">${v} L</text></g>`).join("")}`, "A fuel tank three quarters full"),
+  beacon: () => svg(`<circle cx="520" cy="110" r="34" fill="none" stroke="${C.ora}" stroke-width="2"/><path d="M500 98q12-14 26-4q6 12-8 16z M528 120q12-6 18 6q-10 10-20 4z" fill="none" stroke="${C.ora}"/>
+    <g fill="none" stroke="${C.line}" stroke-width="2"><path d="M120 300L180 230L240 300"/><path d="M110 210a80 80 0 0 0 140 -40z" fill="${C.fill}"/><line x1="180" y1="190" x2="215" y2="150"/></g>
+    ${[0, 1, 2].map(i => `<circle cx="215" cy="150" r="30" fill="none" stroke="${C.amb}" class="ring" style="animation-delay:${i}s"/>`).join("")}`, "A beacon dish pointing at a distant Earth"),
+  echo: () => svg(`${station(150, 180, 0.6)}<circle cx="520" cy="180" r="44" fill="none" stroke="${C.ora}" stroke-width="2"/>
+    <path d="M220 160Q370 60 470 160" fill="none" stroke="${C.amb}" stroke-width="2" class="dash"/>
+    <path d="M470 200Q370 300 220 200" fill="none" stroke="${C.ora}" stroke-width="2" class="dash"/>
+    <text x="345" y="92" text-anchor="middle" fill="${C.dim}" font-family="IBM Plex Mono, monospace" font-size="13">14:07 OUT</text>
+    <text x="345" y="290" text-anchor="middle" fill="${C.dim}" font-family="IBM Plex Mono, monospace" font-size="13">15:58 IN</text>`, "A signal going to Earth and coming back"),
+  wake: () => svg(`${Array.from({ length: 11 }, (_, i) => { const x = 40 + (i % 6) * 96, y = i < 6 ? 100 : 220; return `<g class="wake" style="animation-delay:${0.4 + i * 0.35}s"><rect x="${x}" y="${y}" width="80" height="44" rx="22" fill="${C.fill}" stroke="${C.ora}" stroke-width="2"/><circle cx="${x + 22}" cy="${y + 22}" r="7" fill="${C.ora}"/></g>`; }).join("")}`, "Eleven sleep pods lighting up one by one")
+};
+
+/* ---------- chapters ---------- */
+const N = (t) => ({ who: "nar", t }), O = (t) => ({ who: "ora", t });
+const CH = [
+  { title: "Wake", scene: "pod", code: 101, word: "HELLo",
+    intro: [N("Cold. A hiss of air. Frost on the glass above your face."), N("The pod lid will not open. A small panel shows seven lights."), N("On your wrist is a small board with eight switches and one red display. Its label says HALCYON KEY.")],
+    after: [O("H-hello. Pod 3 is open. Welcome back, crew member.")],
+    puzzle: el => { el.innerHTML = `<h2>Pod 3 · lock panel</h2><h3>Seven lights, one number</h3>
+      <p>The panel has a plate under the lights: <span class="mono">64 32 16 8 4 2 1</span>.</p>
+      <div class="lights">${[1,1,0,0,1,0,1].map((v, i) => `<div class="light"><i class="${v ? "on" : ""}"></i>${[64,32,16,8,4,2,1][i]}</div>`).join("")}</div>
+      <p class="q">Add the values of the lights that are on. Set that number on the key, then turn on switch 8.</p>`; },
+    hints: ["The lights that are on sit over 64, 32, 4 and 1.", "64 + 32 + 4 + 1 = 101. On the key, turn on switches 7, 6, 3 and 1, then switch 8."] },
+  { title: "ORA", scene: "ora", code: 29, word: "PAtCH",
+    intro: [O("I am ORA, the station mind. My memory is... broken."), O("I keep one number for my repair code. I can only answer yes or no."), O("Ask me. Is it more than some number? Or is it exactly a number?")],
+    after: [O("Patch accepted. Memory 12 percent restored."), O("I remember a crew list. Four bunks. One holds the doctor's note.")],
+    puzzle: el => { let asked = 0; el.innerHTML = `<h2>Talk to ORA</h2><h3>Find ORA's number</h3>
+      <p>ORA's number is between 1 and 127. Any number can be found in 7 questions or fewer.</p>
+      <div class="row"><label for="askNum" class="mono">Number</label><input class="num" id="askNum" type="number" min="1" max="127" inputmode="numeric" value="64">
+      <button class="btn" type="button" id="askMore">Is it more than this?</button><button class="btn" type="button" id="askIs">Is it exactly this?</button></div>
+      <p class="mono" id="asked" style="margin-top:10px;color:var(--dim)">Questions asked: 0</p>`;
+      const ask = (kind) => { const n = parseInt($("askNum").value, 10); if (!(n >= 1 && n <= 127)) { toast("Enter a number from 1 to 127."); return; }
+        asked++; $("asked").textContent = "Questions asked: " + asked;
+        logLine("you", kind === "more" ? `Is it more than ${n}?` : `Is it ${n}?`);
+        const yes = kind === "more" ? 29 > n : n === 29;
+        setTimeout(() => { logLine("ora", kind === "is" && yes ? "Y-y-yes. 29. Put it on the key." : yes ? "Y-yes." : "N-no."); sfx.type(); }, 350); };
+      $("askMore").onclick = () => ask("more"); $("askIs").onclick = () => ask("is"); },
+    hints: ["Start in the middle. Ask if it is more than 64, then more than 32, and keep halving.", "ORA's number is 29: switches 5, 4, 3 and 1 (16 + 8 + 4 + 1), then switch 8."] },
+  { title: "The bunks", scene: "bunks", code: 33, word: "CLonE",
+    intro: [N("The sleeping deck is dark. Four doors, four numbers: 12, 27, 33 and 45."), O("Crew files are damaged. I have only four facts left. Which bunk is the doctor's?")],
+    after: [N("Under the doctor's pillow is a note in shaky letters:"), N("“They are not asleep. They are copies. Check the tanks. Mine is labeled C-G-T.”")],
+    puzzle: el => { const crew = ["Ada", "Bram", "Chen", "Dara"];
+      const grid = (id, cols) => `<div class="grid-wrap"><table class="lg" id="${id}"><tr><th></th>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${crew.map(r => `<tr><th>${r}</th>${cols.map(() => `<td><button type="button" aria-label="mark"></button></td>`).join("")}</tr>`).join("")}</table></div>`;
+      el.innerHTML = `<h2>Crew files · damaged</h2><h3>Whose bunk hides the note?</h3>
+      <ol class="clues"><li>The pilot sleeps in bunk 12.</li><li>Chen's bunk and the engineer's bunk add up to 57.</li><li>Dara is the cook, and she does not sleep in bunk 33.</li><li>Ada is not the doctor.</li></ol>
+      <div class="grids">${grid("gJob", ["Doctor", "Pilot", "Eng.", "Cook"])}${grid("gBunk", ["12", "27", "33", "45"])}</div>
+      <p style="color:var(--dim);font-size:13px">Tap a square to mark it: ✕ for no, ● for yes.</p>
+      <p class="q">The doctor's bunk number is the code.</p>`;
+      el.querySelectorAll("table.lg td button").forEach(b => b.onclick = () => { const s = b.textContent; b.textContent = s === "" ? "✕" : s === "✕" ? "●" : ""; b.className = b.textContent === "●" ? "yes" : b.textContent === "✕" ? "no" : ""; sfx.click(); }); },
+    hints: ["Only 12 + 45 makes 57. The pilot has bunk 12, so Chen is the pilot and the engineer has bunk 45.", "Dara the cook gets bunk 27, Ada is the engineer in 45, so Bram the doctor sleeps in bunk 33. Code 33: switches 6 and 1."] },
+  { title: "The tanks", scene: "tanks", code: 27, word: "rEACtor",
+    intro: [N("The medical lab hums. Rows of tanks glow blue."), N("Each tank has a short label of DNA letters. A chart on the wall says to count in fours.")],
+    after: [N("Tank 27 holds a body that floats with closed eyes. It has your face."), N("Before you can scream, the lights turn red."), O("R-reactor alarm. The core is overheating.")],
+    puzzle: el => { el.innerHTML = `<h2>Medical lab · wall chart</h2><h3>Read the tank label as a number</h3>
+      <div class="keychart"><span>A = 0</span><span>C = 1</span><span>G = 2</span><span>T = 3</span></div>
+      <p>Count in fours: the first letter is worth 16 per step, the second 4 per step, the third 1 per step.</p>
+      <div class="tanks">${["ACG", "TTA", "CGT", "GAC"].map(l => `<div class="tank" style="${l === "CGT" ? "border-color:var(--ora)" : ""}">${l}</div>`).join("")}</div>
+      <p class="q">The doctor's note said: “Mine is labeled C-G-T.” What number is that tank?</p>`; },
+    hints: ["C is 1, G is 2, T is 3. Multiply: 1 × 16, 2 × 4, 3 × 1.", "16 + 8 + 3 = 27: switches 5, 4, 2 and 1, then switch 8."] },
+  { title: "Reactor", scene: "reactor", code: 115, word: "FUEL", alarm: true,
+    intro: [O("Core temperature rising. I cannot read my own sensors."), O("Read the gauge for me. The manual says the cooling code is half the core temperature.")],
+    after: [O("Cooling. The core is stable."), O("Main power is safe, but the long-range beacon is dry. It needs fuel.")],
+    puzzle: el => { const ticks = Array.from({ length: 41 }, (_, i) => { const a = Math.PI * (1 - i / 40), r1 = i % 5 ? 92 : 84; return `<line x1="${150 + 100 * Math.cos(a)}" y1="${130 - 100 * Math.sin(a)}" x2="${150 + r1 * Math.cos(a)}" y2="${130 - r1 * Math.sin(a)}" stroke="#8796b2" stroke-width="${i % 5 ? 1 : 2}"/>`; }).join("");
+      const labels = [0, 100, 200, 300, 400].map((v, i) => { const a = Math.PI * (1 - i / 4); return `<text x="${150 + 70 * Math.cos(a)}" y="${134 - 70 * Math.sin(a)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#8796b2">${v}</text>`; }).join("");
+      el.innerHTML = `<h2>Reactor · core gauge</h2><h3>Read the needle</h3>
+      <div class="svgbox"><svg viewBox="0 0 300 160" role="img" aria-label="Temperature gauge from 0 to 400 degrees, needle at 230">
+        <path d="M50 130A100 100 0 0 1 250 130" fill="none" stroke="#24324d" stroke-width="10"/>${ticks}${labels}
+        <g id="needle" style="transform-origin:150px 130px;transition:transform 2.2s cubic-bezier(.3,1.6,.5,1);transform:rotate(-90deg)"><line x1="150" y1="130" x2="150" y2="44" stroke="#ff3b2f" stroke-width="3"/></g>
+        <circle cx="150" cy="130" r="7" fill="#ff3b2f"/><text x="150" y="154" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#dbe5f4">°C</text></svg></div>
+      <p>Each small tick is 10 °C.</p><p class="q">Manual, page 4: set the cooling code to half the core temperature.</p>`;
+      setTimeout(() => { const n = $("needle"); if (n) n.style.transform = `rotate(${-90 + 230 / 400 * 180}deg)`; }, 300); },
+    hints: ["The needle points 3 small ticks past 200. That is 230 °C.", "230 ÷ 2 = 115: switches 7, 6, 5, 2 and 1, then switch 8."] },
+  { title: "Fuel", scene: "fuel", code: 60, word: "bEACon",
+    intro: [N("The fuel bay. One tank holds 120 liters and is three quarters full."), O("The beacon burn uses one third of what is in the tank. Tell the pump how much will be left.")],
+    after: [O("Beacon fueled. I can call Earth. Shall I?"), N("You say yes.")],
+    puzzle: el => { el.innerHTML = `<h2>Fuel bay · pump</h2><h3>How much fuel is left?</h3>
+      <p>The tank holds 120 liters when full. Right now it is three quarters full.</p>
+      <p>The beacon burn uses one third of the fuel that is in the tank now.</p>
+      <p class="q">How many liters are left after the burn?</p>`; },
+    hints: ["Three quarters of 120 is 90 liters.", "One third of 90 is 30. 90 − 30 = 60: switches 6, 5, 4 and 3, then switch 8."] },
+  { title: "Beacon", scene: "beacon", code: 72, word: "ECHo",
+    intro: [N("The dish turns toward a blue dot. That dot is Earth."), N("You send: “Halcyon to Earth. Is anyone there?”"), N("Hours of silence. Then beeps come back."), O("Earth answered with a number in Morse code.")],
+    after: [O("Echo. The reply is... an echo.")],
+    puzzle: el => { const M = ["-----", ".----", "..---", "...--", "....-", ".....", "-....", "--...", "---..", "----."];
+      el.innerHTML = `<h2>Beacon · reply</h2><h3>Two digits in Morse code</h3>
+      <div class="row"><button class="btn primary" type="button" id="playMorse">Play the reply</button><div class="lamp" id="lamp" aria-hidden="true"></div><span class="mono" id="morseText" style="color:var(--dim)"></span></div>
+      <div class="morse">${M.map((m, i) => `<div>${i} <span>${m.replace(/-/g, "–").replace(/\./g, "·")}</span></div>`).join("")}</div>
+      <p class="q">Read both digits. Together they make the code.</p>`;
+      $("playMorse").onclick = async () => { const b = $("playMorse"); b.disabled = true; const u = 0.13; const seq = ["--...", "..---"]; let shown = [];
+        for (const d of seq) { let txt = ""; for (const s of d) { txt += s === "-" ? "–" : "·"; $("morseText").textContent = shown.concat(txt).join("   "); const len = s === "-" ? 3 * u : u; $("lamp").classList.add("on"); tone(720, len, "sine", 0.06); await wait(len * 1000); $("lamp").classList.remove("on"); await wait(u * 1000); } shown.push(txt); await wait(5 * u * 1000); }
+        b.disabled = false; }; },
+    hints: ["The first digit is dash, dash, dot, dot, dot. Find it in the chart.", "–– · · · is 7 and · · ––– is 2. The code is 72: switches 7 and 4, then switch 8."] },
+  { title: "Echo", scene: "echo", code: 111, word: "rEboot",
+    intro: [O("I compared the reply with what you sent. They are the same, word for word."), O("Same voice. Your voice."), O("Check the log. How long did it take to come back?")],
+    after: [],
+    puzzle: el => { el.innerHTML = `<h2>Comms log</h2><h3>How long was the round trip?</h3>
+      <table class="tx"><tr><th>Time</th><th>Dir</th><th>Message</th></tr>
+      <tr><td>14:07</td><td>OUT</td><td>Halcyon to Earth. Is anyone there?</td></tr>
+      <tr><td>14:52</td><td>—</td><td>No signal</td></tr>
+      <tr><td>15:30</td><td>—</td><td>No signal</td></tr>
+      <tr><td>15:58</td><td>IN</td><td>Halcyon to Earth. Is anyone there?</td></tr></table>
+      <p class="q">How many minutes passed between the message going out and coming back?</p>`; },
+    hints: ["From 14:07 to 15:07 is 60 minutes. From 15:07 to 15:58 is 51 more.", "60 + 51 = 111: switches 7, 6, 4, 3, 2 and 1, then switch 8."] }
+];
+const FINALE = [O("No one is out there. The signal reached Earth and came back with nobody to answer it."), O("The crew did not leave. You are a copy of the last crew member. So are the others in the tanks."), O("I can reboot the station and wake them. A new crew. It is your choice.")];
+
+/* ---------- story engine ---------- */
+let skipping = false, running = 0;
+function logLine(who, t) { const p = document.createElement("p"); p.className = who; p.textContent = t; $("log").appendChild(p); $("log").scrollTop = $("log").scrollHeight; }
+function toast(t, ms = 3200) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, ms); }
+async function typeLine(line, token) {
+  const cap = $("caption"); cap.className = "caption" + (line.who === "ora" ? " ora" : ""); cap.textContent = "";
+  for (let i = 0; i < line.t.length; i++) {
+    if (token !== running) return;
+    if (skipping || reduced) { cap.textContent = line.t; break; }
+    cap.textContent += line.t[i]; if (i % 3 === 0) sfx.type(); await wait(24);
+  }
+  logLine(line.who, line.t);
+  if (!skipping) await wait(Math.min(2600, 700 + line.t.length * 18));
+}
+async function playLines(lines) {
+  const token = ++running; skipping = false; $("screen").classList.add("cine"); $("skipBtn").hidden = false;
+  for (const l of lines) { if (token !== running) return false; await typeLine(l, token); }
+  if (token !== running) return false;
+  $("skipBtn").hidden = true; $("screen").classList.remove("cine"); $("caption").textContent = ""; return true;
+}
+function setScene(name) { $("scene").innerHTML = SCENES[name](); }
+function renderProgress() {
+  $("progress").innerHTML = CH.map((c, i) => `<i class="${state.solved.includes(i) ? "done" : i === state.ch ? "now" : ""}" title="Chapter ${i + 1}: ${c.title}"></i>`).join("");
+}
+async function showCard(i) {
+  const card = $("card"); card.innerHTML = i < CH.length ? `Chapter ${i + 1}<b>${CH[i].title}</b>` : `Final<b>Reboot</b>`; card.style.opacity = 1;
+  await wait(skipping || reduced ? 300 : 1600); card.style.opacity = 0;
+}
+async function startChapter(i) {
+  state.ch = i; store.save(); renderProgress();
+  $("puzzle").hidden = true; $("log").innerHTML = "";
+  if (i >= CH.length) return finale();
+  const c = CH[i]; setScene(c.scene);
+  if (c.alarm) sfx.alarm();
+  await showCard(i);
+  if (state.ch !== i) return;
+  if (i === 0) await playLines([N("Year 2189. Station Halcyon, far past Neptune. Eleven crew went to sleep for the long night."), N("One pod is waking up.")].concat(c.intro));
+  else await playLines(c.intro);
+  if (state.ch !== i) return;
+  renderPuzzle(i);
+}
+function renderPuzzle(i) {
+  const c = CH[i], el = $("puzzle"); el.hidden = false;
+  const box = document.createElement("div"); c.puzzle(box);
+  const solved = state.solved.includes(i);
+  el.innerHTML = ""; el.appendChild(box);
+  const hintWrap = document.createElement("div"); hintWrap.className = "row"; hintWrap.style.marginTop = "12px";
+  hintWrap.innerHTML = `<button class="btn ghost" type="button" id="hintBtn">Hint</button>`; el.appendChild(hintWrap);
+  let hl = 0; $("hintBtn").onclick = () => { if (hl >= c.hints.length) return; const h = document.createElement("div"); h.className = "hint"; h.textContent = c.hints[hl]; el.insertBefore(h, hintWrap); hl++; $("hintBtn").textContent = hl === 1 ? "Show the answer number" : "No more hints"; $("hintBtn").disabled = hl >= c.hints.length; };
+  const f = document.createElement("form"); f.className = "answer"; f.id = "answerForm";
+  f.innerHTML = `<label for="word">Word shown on the key</label><div class="row"><input class="word" id="word" autocomplete="off" spellcheck="false" maxlength="12"><button class="btn primary" type="submit">Unlock</button></div><div class="feedback" id="feedback" aria-live="polite"></div>`;
+  el.appendChild(f);
+  f.addEventListener("submit", e => { e.preventDefault(); checkWord(i, $("word").value); });
+  if (solved) markSolved(i, false);
+}
+function checkWord(i, raw) {
+  const v = norm(raw), fb = $("feedback"); if (!v) return;
+  const c = CH[i];
+  if (v === norm(c.word)) { sfx.ok(); fb.className = "feedback ok"; fb.textContent = `Accepted: ${c.word}`; return markSolved(i, true); }
+  sfx.bad(); fb.className = "feedback bad";
+  if (v === "ERROR") fb.textContent = "The key says Error. That code is wrong. Try another number.";
+  else if (v === "CAFE") { fb.textContent = "ORA: C-coffee? The machine is broken. But I like you."; egg("CAFE"); }
+  else if (v === "HALCYON") { fb.textContent = "ORA: That is my true name. Remember it for chapter 2."; egg("HALCYON"); }
+  else if (CH.some(x => norm(x.word) === v)) fb.textContent = "ORA: That word opens a different door. Not this one.";
+  else fb.textContent = "ORA: The lock does not know that word. Check the code on the key.";
+}
+function egg(name) { if (!state.eggs.includes(name)) { state.eggs.push(name); store.save(); toast(`Hidden code found (${state.eggs.length} of 2)`); } }
+async function markSolved(i, fresh) {
+  if (!state.solved.includes(i)) state.solved.push(i); store.save(); renderProgress();
+  const f = $("answerForm"); if (f) { f.querySelector("input").value = CH[i].word; f.querySelector("input").disabled = true; f.querySelector("button").disabled = true; }
+  if (fresh && CH[i].after.length) { await playLines(CH[i].after); }
+  else if (!fresh) CH[i].after.forEach(l => logLine(l.who, l.t));
+  if (state.ch !== i || document.querySelector(".next")) return;
+  const nx = document.createElement("button"); nx.type = "button"; nx.className = "btn primary next";
+  nx.textContent = i + 1 < CH.length ? `Go to chapter ${i + 2}: ${CH[i + 1].title}` : "Hear what ORA has to say";
+  nx.onclick = () => startChapter(i + 1); $("puzzle").appendChild(nx); nx.focus({ preventScroll: true });
+}
+async function finale() {
+  setScene("echo"); await showCard(CH.length);
+  const ok = await playLines(FINALE); if (!ok) return;
+  const el = $("puzzle"); el.hidden = false;
+  el.innerHTML = `<h2>ORA</h2><h3>Wake the new crew?</h3><p>The last word on the key was <span class="mono">rEboot</span>.</p><button class="btn primary" type="button" id="rebootBtn">Reboot Halcyon</button>`;
+  $("rebootBtn").onclick = async () => {
+    el.hidden = true; setScene("wake"); sfx.ok();
+    await playLines([N("Eleven pods open, one by one."), O("Good morning, crew. Station Halcyon is awake again.")]);
+    el.hidden = false;
+    el.innerHTML = `<h2>The end</h2><h3>Halcyon has a crew again</h3>
+      <p>You solved all 8 chapters with the Halcyon Key.</p>
+      <p>Hidden codes found: <b>${state.eggs.length} of 2</b>. Some numbers on the key still hold words. One of them is the station's true name, and it opens chapter 2.</p>
+      <p style="color:var(--dim)">The Halcyon Key is a real chip, made on the Tiny Tapeout GF180 shuttle. Every word in this game comes from its logic gates.</p>
+      <button class="btn" type="button" id="againBtn">Play again from chapter 1</button>`;
+    $("againBtn").onclick = () => { state.solved = []; store.save(); startChapter(0); };
+  };
+}
+
+/* ---------- menu, title, toggles ---------- */
+function openMenu() {
+  $("chapterList").innerHTML = CH.map((c, i) => { const open = i === 0 || state.solved.includes(i) || state.solved.includes(i - 1);
+    return `<button type="button" data-ch="${i}" ${open ? "" : "disabled"}><span>${i + 1}. ${c.title}</span><small>${state.solved.includes(i) ? "solved" : open ? "open" : "locked"}</small></button>`; }).join("");
+  $("chapterList").querySelectorAll("button").forEach(b => b.onclick = () => { closeMenu(); startChapter(+b.dataset.ch); });
+  $("realChip").checked = state.realChip; $("restartConfirm").hidden = true; $("menu").hidden = false;
+}
+function closeMenu() { $("menu").hidden = true; }
+function applyReal() { $("realNote").hidden = !state.realChip; }
+
+function boot(saved) {
+  store.load(); if (saved && saved.state) Object.assign(state, saved.state);
+  buildDips(); devRender(); devStart(); renderProgress(); setScene("title"); applyReal();
+  requestAnimationFrame(drawStars);
+  $("hz").value = dev.hz;
+  $("hz").oninput = e => { dev.hz = +e.target.value; devStart(); };
+  $("skipBtn").onclick = () => { skipping = true; };
+  $("menuBtn").onclick = openMenu; $("closeMenu").onclick = closeMenu;
+  $("menu").addEventListener("click", e => { if (e.target.id === "menu") closeMenu(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("menu").hidden) closeMenu(); });
+  $("realChip").onchange = e => { state.realChip = e.target.checked; applyReal(); store.save(); };
+  $("restartBtn").onclick = () => { $("restartConfirm").hidden = false; };
+  $("restartNo").onclick = () => { $("restartConfirm").hidden = true; };
+  $("restartYes").onclick = () => { state.solved = []; state.eggs = []; state.ch = 0; store.save(); closeMenu(); startChapter(0); };
+  $("soundBtn").onclick = () => { state.sound = !state.sound; store.save(); $("soundBtn").textContent = state.sound ? "Sound on" : "Sound off"; $("soundBtn").setAttribute("aria-pressed", state.sound); setHum(state.sound); };
+  $("soundBtn").textContent = state.sound ? "Sound on" : "Sound off";
+  const started = state.solved.length > 0 || state.ch > 0;
+  if (started) { $("continueBtn").hidden = false; $("continueBtn").textContent = `Continue chapter ${Math.min(state.ch, CH.length - 1) + 1}`; $("beginBtn").textContent = "Start over"; }
+  const go = (ch) => { $("title").hidden = true; audio(); if (ac && ac.state === "suspended") ac.resume(); setHum(state.sound); startChapter(ch); };
+  $("beginBtn").onclick = () => { if (started) { state.solved = []; state.eggs = []; } go(0); };
+  $("continueBtn").onclick = () => go(Math.min(state.ch, CH.length));
+  window.claude?.hot?.snapshot?.(() => ({ state }));
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+})();
+</script>
+
+</body>
+</html>
