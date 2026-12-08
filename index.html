@@ -55,15 +55,13 @@ button { cursor: pointer; }
 @media (max-width: 880px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 
 /* the viewport */
-.screen { position: relative; aspect-ratio: 16 / 9; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #060a14; }
+.screen { position: relative; aspect-ratio: 16 / 9; max-width: 100%; border: 1px solid var(--line); border-radius: 10px 10px 0 0; overflow: hidden; background: #060a14; }
 .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #scene { position: absolute; inset: 0; }
 #scene svg { width: 100%; height: 100%; display: block; }
-.bar { position: absolute; left: 0; right: 0; height: 11%; background: #000; transition: transform .8s ease; z-index: 3; }
-.bar.t { top: 0; transform: translateY(-100%); }
-.bar.b { bottom: 0; transform: translateY(100%); }
-.screen.cine .bar { transform: none; }
-.caption { position: absolute; left: 6%; right: 6%; bottom: 13%; z-index: 4; font-size: clamp(13px, 1.9vw, 17px); text-align: center; text-wrap: balance; min-height: 1.6em; text-shadow: 0 1px 6px #000; }
+.subs { background: #000; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; min-height: 4.2em; padding: 10px 16px; display: grid; place-items: center; }
+.caption { font-size: clamp(14px, 1.9vw, 17px); text-align: center; text-wrap: balance; max-width: 62ch; transition: opacity .4s; }
+.caption.done { opacity: .45; }
 .caption.ora { font-family: var(--f-mono); color: var(--ora); }
 .chapter-card { position: absolute; left: 0; right: 0; top: 14%; text-align: center; z-index: 4; font-family: var(--f-display); letter-spacing: .3em; text-transform: uppercase; font-size: 12px; color: var(--dim); transition: opacity .6s; }
 .chapter-card b { display: block; font-size: clamp(20px, 3.4vw, 30px); color: var(--ink); letter-spacing: .14em; font-weight: 600; margin-top: 4px; }
@@ -199,7 +197,6 @@ table.tx th { color: var(--dim); font-weight: 500; }
 @media (prefers-reduced-motion: reduce) {
   .blink, .pulse, .rise, .ring, .alarm, .dash, .sway { animation: none; }
   .wake { animation: none; opacity: 1; }
-  .bar { transition: none; }
 }
 </style>
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
@@ -220,11 +217,10 @@ table.tx th { color: var(--dim); font-weight: 500; }
       <div class="screen" id="screen">
         <canvas id="stars" aria-hidden="true"></canvas>
         <div id="scene" role="img" aria-label="Scene"></div>
-        <div class="bar t"></div><div class="bar b"></div>
         <div class="chapter-card" id="card"></div>
-        <div class="caption" id="caption" aria-live="polite"></div>
         <button class="icon-btn skip" id="skipBtn" type="button" hidden>Skip</button>
       </div>
+      <div class="subs"><div class="caption" id="caption" aria-live="polite"></div></div>
       <div class="log" id="log" aria-live="polite"></div>
       <div class="panel" id="puzzle" hidden></div>
     </section>
@@ -553,7 +549,7 @@ async function playLines(lines) {
   const token = ++running; skipping = false; $("screen").classList.add("cine"); $("skipBtn").hidden = false;
   for (const l of lines) { if (token !== running) return false; await typeLine(l, token); }
   if (token !== running) return false;
-  $("skipBtn").hidden = true; $("screen").classList.remove("cine"); $("caption").textContent = ""; return true;
+  $("skipBtn").hidden = true; $("screen").classList.remove("cine"); $("caption").classList.add("done"); return true;
 }
 function setScene(name) { $("scene").innerHTML = SCENES[name](); }
 function renderProgress() {
@@ -578,9 +574,9 @@ async function startChapter(i) {
 }
 function renderPuzzle(i) {
   const c = CH[i], el = $("puzzle"); el.hidden = false;
-  const box = document.createElement("div"); c.puzzle(box);
+  const box = document.createElement("div");
   const solved = state.solved.includes(i);
-  el.innerHTML = ""; el.appendChild(box);
+  el.innerHTML = ""; el.appendChild(box); c.puzzle(box);
   const hintWrap = document.createElement("div"); hintWrap.className = "row"; hintWrap.style.marginTop = "12px";
   hintWrap.innerHTML = `<button class="btn ghost" type="button" id="hintBtn">Hint</button>`; el.appendChild(hintWrap);
   let hl = 0; $("hintBtn").onclick = () => { if (hl >= c.hints.length) return; const h = document.createElement("div"); h.className = "hint"; h.textContent = c.hints[hl]; el.insertBefore(h, hintWrap); hl++; $("hintBtn").textContent = hl === 1 ? "Show the answer number" : "No more hints"; $("hintBtn").disabled = hl >= c.hints.length; };
